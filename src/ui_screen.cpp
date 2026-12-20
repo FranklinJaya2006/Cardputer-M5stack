@@ -4,7 +4,8 @@
 #include "audio_player.h"
 #include "music_search.h"
 #include "web_ui.h"
-#include "pixel_girl.h"
+#include "pixel_pets.h"
+#include "block_rush.h"
 
 #include <M5Cardputer.h>
 
@@ -31,9 +32,9 @@ struct AppEntry {
 static constexpr int APP_COUNT = 4;
 static const AppEntry APPS[APP_COUNT] = {
     {"MP3 Player", COL_ACCENT, ScreenMode::MP3_APP},
+    {"Block Rush", 0xFC62,     ScreenMode::BLOCK_RUSH_APP},
     {"WiFi & Web", COL_GREEN,  ScreenMode::WIFI_APP},
-    {"System",     COL_YELLOW, ScreenMode::SYSINFO_APP},
-    {"More Apps",  COL_PINK,   ScreenMode::LAUNCHER}
+    {"System",     COL_YELLOW, ScreenMode::SYSINFO_APP}
 };
 
 static String truncStr(const String& s, size_t maxLen) {
@@ -83,14 +84,14 @@ void UIScreen::requestRedraw() {
 
 void UIScreen::showSplash(const String& msg) {
     M5Cardputer.Display.fillScreen(COL_BG);
-    drawPixelGirl(20, 44, 2, GirlPose::IDLE);
-    M5Cardputer.Display.setTextColor(COL_ACCENT, COL_BG);
+    drawPixelCat(14, 42, 2, CatPose::SIT);
+    M5Cardputer.Display.setTextColor(0xFC62, COL_BG);
     M5Cardputer.Display.setTextDatum(ML_DATUM);
     M5Cardputer.Display.setTextSize(2);
     M5Cardputer.Display.drawString("M5 DECK", 64, 52);
     M5Cardputer.Display.setTextColor(COL_WHITE, COL_BG);
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.drawString(truncStr(msg, 28), 64, 76);
+    M5Cardputer.Display.drawString(truncStr(msg, 26), 64, 74);
 }
 
 void UIScreen::loop() {
@@ -105,7 +106,9 @@ void UIScreen::loop() {
         handleKeyboard();
     }
 
-    uint32_t animInterval = (_mode == ScreenMode::MP3_APP && audioPlayer.isPlaying()) ? 350 : 600;
+    // Animation tick for Welcome chase & MP3 Player cat/dog
+    uint32_t animInterval = (_mode == ScreenMode::WELCOME) ? 180
+                          : ((_mode == ScreenMode::MP3_APP && audioPlayer.isPlaying()) ? 320 : 600);
     if (millis() - _lastAnimTick > animInterval) {
         _lastAnimTick = millis();
         _animFrame = !_animFrame;
@@ -128,21 +131,67 @@ void UIScreen::loop() {
 }
 
 void UIScreen::updateAnimationOnly() {
-    if (_mode == ScreenMode::WELCOME) {
-        M5Cardputer.Display.startWrite();
-        M5Cardputer.Display.fillRect(22, 34, 48, 48, COL_BG);
-        drawPixelGirl(22, 34, 3, _animFrame ? GirlPose::DANCE_1 : GirlPose::IDLE);
+    static uint16_t tickCount = 0;
+    tickCount++;
 
-        M5Cardputer.Display.fillRect(76, 94, 150, 22, COL_BG);
-        M5Cardputer.Display.setTextDatum(MC_DATUM);
-        M5Cardputer.Display.setTextSize(1);
-        if (_animFrame) {
-            M5Cardputer.Display.fillRoundRect(76, 94, 150, 22, 6, COL_ACCENT);
-            M5Cardputer.Display.setTextColor(COL_BG, COL_ACCENT);
-            M5Cardputer.Display.drawString("TAP / PRESS ANY KEY", 151, 105);
+    if (_mode == ScreenMode::WELCOME) {
+        // Cycle: Grooming + Purring (ticks 0..17) -> Cat chasing Dog (ticks 18..43)
+        int cycle = tickCount % 44;
+
+        M5Cardputer.Display.startWrite();
+        M5Cardputer.Display.fillRect(0, 56, 240, 44, COL_BG);
+        M5Cardputer.Display.drawFastHLine(12, 96, 216, 0x2965);
+
+        if (cycle < 18) {
+            // Opening idle grooming + purring animation!
+            bool groomStep = (cycle % 2 == 0);
+            drawPixelCat(96, 58, 2, groomStep ? CatPose::GROOM_1 : CatPose::GROOM_2, true);
+
+            // Floating hearts + "Purrr~"
+            int hy = groomStep ? 62 : 58;
+            drawPixelHeart(140, hy, 2, 0xFB32);
+            if (!groomStep) drawPixelHeart(76, 66, 1, 0xE9E6);
+
+            M5Cardputer.Display.setTextDatum(ML_DATUM);
+            M5Cardputer.Display.setTextSize(1);
+            M5Cardputer.Display.setTextColor(0xFB32, COL_BG);
+            M5Cardputer.Display.drawString(groomStep ? "Purrr~" : "Purrrr~", 154, 68);
+
+            // Audible soft cat purr trill (290-360 Hz sweet spot for micro-speaker)
+            if (cycle % 3 == 0 && !audioPlayer.isPlaying()) {
+                M5Cardputer.Speaker.tone(300, 32, 1);
+                delay(28);
+                M5Cardputer.Speaker.tone(355, 36, 1);
+                delay(28);
+                M5Cardputer.Speaker.tone(285, 34, 1);
+            }
         } else {
-            M5Cardputer.Display.setTextColor(COL_PINK, COL_BG);
-            M5Cardputer.Display.drawString("TAP / PRESS ANY KEY", 151, 105);
+            // Playful Cat chasing Dog across the strip!
+            int phase = cycle - 18;
+            int catX = 16 + phase * 7;
+            int dogX = catX + 46;
+            if (dogX > 205) dogX -= 195;
+
+            drawPixelDog(dogX, 70, 2, _animFrame ? DogPose::RUN_1 : DogPose::RUN_2, true);
+            if (catX <= 198) {
+                drawPixelCat(catX, 60, 2, _animFrame ? CatPose::CHASE_1 : CatPose::CHASE_2, false);
+            }
+        }
+
+        if (tickCount % 3 == 0) {
+            bool blinkOn = ((tickCount / 3) % 2 == 0);
+            M5Cardputer.Display.fillRect(50, 104, 140, 20, COL_BG);
+            M5Cardputer.Display.setTextDatum(MC_DATUM);
+            M5Cardputer.Display.setTextSize(1);
+            if (blinkOn) {
+                M5Cardputer.Display.fillRoundRect(54, 104, 132, 18, 5, 0xFC62);
+                M5Cardputer.Display.setTextColor(COL_BG, 0xFC62);
+                M5Cardputer.Display.drawString("PRESS ANY KEY", 120, 113);
+            } else {
+                M5Cardputer.Display.drawRoundRect(54, 104, 132, 18, 5, 0xFC62);
+                M5Cardputer.Display.setTextColor(0xFC62, COL_BG);
+                M5Cardputer.Display.drawString("PRESS ANY KEY", 120, 113);
+            }
         }
         M5Cardputer.Display.endWrite();
         return;
@@ -150,15 +199,19 @@ void UIScreen::updateAnimationOnly() {
 
     if (_mode == ScreenMode::MP3_APP && _tab == UITab::PLAYER && _selectedResult < 0) {
         bool playing = audioPlayer.isPlaying();
-        if (!playing) return; // Idle pose doesn't need constant redraw
-
         M5Cardputer.Display.startWrite();
-        M5Cardputer.Display.fillRect(8, 22, 56, 62, COL_BG);
-        drawPixelGirl(10, 34, 3, _animFrame ? GirlPose::DANCE_1 : GirlPose::DANCE_2);
-        M5Cardputer.Display.setTextDatum(MC_DATUM);
-        M5Cardputer.Display.setTextSize(1);
-        M5Cardputer.Display.setTextColor(COL_PINK, COL_BG);
-        M5Cardputer.Display.drawString(_animFrame ? "♪" : "♫", 54, _animFrame ? 26 : 32);
+        M5Cardputer.Display.fillRect(6, 22, 58, 66, COL_BG);
+        if (playing) {
+            drawPixelCat(12, _animFrame ? 28 : 31, 2, CatPose::SIT, true);
+            drawPixelDog(6, _animFrame ? 66 : 64, 1, _animFrame ? DogPose::RUN_1 : DogPose::RUN_2, true);
+            M5Cardputer.Display.setTextDatum(MC_DATUM);
+            M5Cardputer.Display.setTextSize(1);
+            M5Cardputer.Display.setTextColor(0xFC62, COL_BG);
+            M5Cardputer.Display.drawString(_animFrame ? "♪" : "♫", 56, _animFrame ? 26 : 30);
+        } else {
+            CatPose pose = (tickCount % 6 == 0) ? CatPose::SIT_BLINK : CatPose::SIT;
+            drawPixelCat(12, 32, 2, pose, true);
+        }
         M5Cardputer.Display.endWrite();
     }
 }
@@ -195,7 +248,7 @@ void UIScreen::handleBackButton() {
         _dirty = true;
         return;
     }
-    if (_mode == ScreenMode::SYSINFO_APP) {
+    if (_mode == ScreenMode::SYSINFO_APP || _mode == ScreenMode::BLOCK_RUSH_APP) {
         _mode = ScreenMode::LAUNCHER;
         _dirty = true;
         return;
@@ -231,6 +284,9 @@ void UIScreen::draw() {
             if (_selectedResult >= 0) {
                 drawResultModal();
             }
+            break;
+        case ScreenMode::BLOCK_RUSH_APP:
+            blockRush.draw();
             break;
         case ScreenMode::WIFI_APP:
             drawWifiApp();
@@ -269,34 +325,33 @@ void UIScreen::drawHeader() {
 }
 
 void UIScreen::drawWelcomeScreen() {
-    M5Cardputer.Display.fillRect(0, 0, 240, 3, COL_ACCENT);
-    M5Cardputer.Display.fillRect(0, 132, 240, 3, COL_PINK);
+    M5Cardputer.Display.fillRect(0, 0, 240, 2, 0xFC62);
+    M5Cardputer.Display.fillRect(0, 133, 240, 2, COL_ACCENT);
 
-    drawPixelGirl(22, 34, 3, _animFrame ? GirlPose::DANCE_1 : GirlPose::IDLE);
-
-    M5Cardputer.Display.setTextDatum(ML_DATUM);
+    // Clean top title & status
+    M5Cardputer.Display.setTextDatum(MC_DATUM);
     M5Cardputer.Display.setTextSize(2);
-    M5Cardputer.Display.setTextColor(COL_ACCENT, COL_BG);
-    M5Cardputer.Display.drawString("M5 DECK", 82, 38);
+    M5Cardputer.Display.setTextColor(COL_WHITE, COL_BG);
+    M5Cardputer.Display.drawString("M5 DECK", 120, 22);
 
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(COL_WHITE, COL_BG);
-    M5Cardputer.Display.drawString("Cardputer-Adv v" APP_VERSION, 82, 58);
-
-    String netInfo = !wifiMgr.isEnabled() ? "WiFi: OFF"
-                   : (wifiMgr.isConnected() ? ("WiFi: " + wifiMgr.getIP()) : "WiFi: Siap Setup");
+    String netInfo = !wifiMgr.isEnabled() ? "WiFi OFF"
+                   : (wifiMgr.isConnected() ? wifiMgr.getIP() : "WiFi Siap Setup");
     M5Cardputer.Display.setTextColor(COL_MUTED, COL_BG);
-    M5Cardputer.Display.drawString(netInfo, 82, 72);
+    M5Cardputer.Display.drawString(netInfo + "  |  BAT " + String(M5Cardputer.Power.getBatteryLevel()) + "%", 120, 42);
+
+    // Opening frame: Cat grooming itself & purring happily!
+    M5Cardputer.Display.drawFastHLine(12, 96, 216, 0x2965);
+    drawPixelCat(96, 58, 2, CatPose::GROOM_1, true);
+    drawPixelHeart(140, 62, 2, 0xFB32);
+    M5Cardputer.Display.setTextDatum(ML_DATUM);
+    M5Cardputer.Display.setTextColor(0xFB32, COL_BG);
+    M5Cardputer.Display.drawString("Purrr~", 154, 68);
 
     M5Cardputer.Display.setTextDatum(MC_DATUM);
-    if (_animFrame) {
-        M5Cardputer.Display.fillRoundRect(76, 94, 150, 22, 6, COL_ACCENT);
-        M5Cardputer.Display.setTextColor(COL_BG, COL_ACCENT);
-        M5Cardputer.Display.drawString("TAP / PRESS ANY KEY", 151, 105);
-    } else {
-        M5Cardputer.Display.setTextColor(COL_PINK, COL_BG);
-        M5Cardputer.Display.drawString("TAP / PRESS ANY KEY", 151, 105);
-    }
+    M5Cardputer.Display.fillRoundRect(54, 104, 132, 18, 5, 0xFC62);
+    M5Cardputer.Display.setTextColor(COL_BG, 0xFC62);
+    M5Cardputer.Display.drawString("PRESS ANY KEY", 120, 113);
 }
 
 void UIScreen::drawAppIcon(int cx, int cy, int appIdx, bool selected) {
@@ -311,20 +366,22 @@ void UIScreen::drawAppIcon(int cx, int cy, int appIdx, bool selected) {
         M5Cardputer.Display.fillRect(cx + 7, cy - 10, 3, 13, COL_BG);
         M5Cardputer.Display.fillRect(cx - 2, cy - 10, 12, 3, COL_BG);
     } else if (appIdx == 1) {
+        // Block Rush: colorful mini blocks icon
+        M5Cardputer.Display.fillRoundRect(cx - r, cy - r, r * 2, r * 2, 6, col);
+        int b = selected ? 7 : 5;
+        M5Cardputer.Display.fillRect(cx - b - 1, cy - b - 1, b, b, COL_BG);
+        M5Cardputer.Display.fillRect(cx + 1,     cy - b - 1, b, b, 0xFFFF);
+        M5Cardputer.Display.fillRect(cx - b - 1, cy + 1,     b, b, 0x2668);
+        M5Cardputer.Display.fillRect(cx + 1,     cy + 1,     b, b, COL_BG);
+    } else if (appIdx == 2) {
         M5Cardputer.Display.fillCircle(cx, cy, r, col);
         M5Cardputer.Display.fillCircle(cx, cy + 6, 3, COL_BG);
         M5Cardputer.Display.drawArc(cx, cy + 6, 7, 9, 225, 315, COL_BG);
         M5Cardputer.Display.drawArc(cx, cy + 6, 12, 14, 225, 315, COL_BG);
-    } else if (appIdx == 2) {
+    } else {
         M5Cardputer.Display.fillRoundRect(cx - r, cy - r, r * 2, r * 2, 6, col);
         M5Cardputer.Display.fillRect(cx - 7, cy - 7, 14, 14, COL_BG);
         M5Cardputer.Display.fillRect(cx - 3, cy - 3, 6, 6, col);
-    } else {
-        M5Cardputer.Display.fillCircle(cx, cy, r, col);
-        M5Cardputer.Display.fillCircle(cx - 5, cy - 5, 3, COL_BG);
-        M5Cardputer.Display.fillCircle(cx + 5, cy - 5, 3, COL_BG);
-        M5Cardputer.Display.fillCircle(cx - 5, cy + 5, 3, COL_BG);
-        M5Cardputer.Display.fillCircle(cx + 5, cy + 5, 3, COL_BG);
     }
 }
 
@@ -333,7 +390,8 @@ void UIScreen::drawLauncherScreen() {
     M5Cardputer.Display.setTextSize(1);
 
     M5Cardputer.Display.drawFastHLine(12, 98, 216, 0x2124);
-    drawPixelGirl(30, 50, 3, GirlPose::PUSH);
+    drawPixelCat(24, 56, 2, CatPose::PUSH, false);
+    drawPixelDog(6, 78, 1, DogPose::SIT, true);
 
     drawAppIcon(122, 62, _launcherCursor, true);
     M5Cardputer.Display.setTextColor(COL_WHITE, COL_BG);
@@ -358,10 +416,14 @@ void UIScreen::drawLauncherScreen() {
 
 void UIScreen::playRunTransition(ScreenMode target) {
     sfxSelect();
-    for (int step = 0; step <= 12; ++step) {
-        int gx = 20 + step * 18;
-        M5Cardputer.Display.fillRect(0, 16, gx + 12, 119, COL_BG);
-        drawPixelGirl(gx, 52, 3, (step % 2 == 0) ? GirlPose::RUN_1 : GirlPose::RUN_2);
+    for (int step = 0; step <= 11; ++step) {
+        int dogX = 48 + step * 18;
+        int catX = dogX - 44;
+        M5Cardputer.Display.fillRect(0, 16, dogX + 24, 119, COL_BG);
+        drawPixelDog(dogX, 62, 2, (step % 2 == 0) ? DogPose::RUN_1 : DogPose::RUN_2, true);
+        if (catX >= -20) {
+            drawPixelCat(catX, 52, 2, (step % 2 == 0) ? CatPose::CHASE_1 : CatPose::CHASE_2, false);
+        }
         delay(26);
     }
     _mode = target;
@@ -495,15 +557,12 @@ void UIScreen::drawTabs() {
 
 void UIScreen::drawPlayerTab() {
     bool playing = audioPlayer.isPlaying();
-    GirlPose pose = playing
-        ? (_animFrame ? GirlPose::DANCE_1 : GirlPose::DANCE_2)
-        : GirlPose::IDLE;
-    drawPixelGirl(10, 34, 3, pose);
-
+    drawPixelCat(12, playing ? 28 : 32, 2, CatPose::SIT, true);
     if (playing) {
+        drawPixelDog(6, 66, 1, _animFrame ? DogPose::RUN_1 : DogPose::RUN_2, true);
         M5Cardputer.Display.setTextDatum(MC_DATUM);
-        M5Cardputer.Display.setTextColor(COL_PINK, COL_BG);
-        M5Cardputer.Display.drawString(_animFrame ? "♪" : "♫", 54, _animFrame ? 26 : 32);
+        M5Cardputer.Display.setTextColor(0xFC62, COL_BG);
+        M5Cardputer.Display.drawString(_animFrame ? "♪" : "♫", 56, _animFrame ? 26 : 30);
     }
 
     M5Cardputer.Display.fillRoundRect(66, 20, 168, 56, 6, COL_CARD);
@@ -579,12 +638,12 @@ void UIScreen::drawSearchTab() {
 
     const auto& results = musicSearch.getResults();
     if (results.empty()) {
-        drawPixelGirl(16, 52, 2, GirlPose::IDLE);
+        drawPixelCat(14, 48, 2, CatPose::SIT, true);
         M5Cardputer.Display.setTextDatum(ML_DATUM);
         M5Cardputer.Display.setTextColor(COL_MUTED, COL_BG);
         String msg = !wifiMgr.isConnected() ? "Nyalakan WiFi dulu!"
                    : (musicSearch.getLastError().isEmpty() ? "Ketik judul + Enter!" : musicSearch.getLastError());
-        M5Cardputer.Display.drawString(truncStr(msg, 28), 58, 68);
+        M5Cardputer.Display.drawString(truncStr(msg, 28), 60, 68);
         return;
     }
 
@@ -628,10 +687,10 @@ void UIScreen::drawOfflineTab() {
         return;
     }
     if (tracks.empty()) {
-        drawPixelGirl(16, 48, 2, GirlPose::IDLE);
+        drawPixelCat(14, 46, 2, CatPose::SIT, true);
         M5Cardputer.Display.setTextDatum(ML_DATUM);
         M5Cardputer.Display.setTextColor(COL_MUTED, COL_BG);
-        M5Cardputer.Display.drawString("Belum ada .mp3 di /Lagu", 58, 64);
+        M5Cardputer.Display.drawString("Belum ada .mp3 di /Lagu", 60, 64);
         return;
     }
 
@@ -767,13 +826,21 @@ void UIScreen::handleKeyboard() {
         return;
     }
 
+    if (_mode == ScreenMode::BLOCK_RUSH_APP) {
+        if (!blockRush.handleKey(ch, status.enter, isEsc, status.tab, status.del)) {
+            _mode = ScreenMode::LAUNCHER;
+            _dirty = true;
+        }
+        return;
+    }
+
     if (_mode == ScreenMode::WIFI_APP) {
         handleWifiAppKey(ch, status.enter, isEsc, status.del);
         return;
     }
 
     if (_mode == ScreenMode::SYSINFO_APP) {
-        if (isEsc) {
+        if (isEsc || status.del || status.enter || ch == 'q' || ch == 'Q') {
             handleBackButton();
         }
         return;
@@ -808,6 +875,9 @@ void UIScreen::handleLauncherKey(char ch, bool isEnter, bool isEsc) {
         if (target != ScreenMode::LAUNCHER) {
             if (target == ScreenMode::MP3_APP && _tab == UITab::OFFLINE) {
                 audioPlayer.refreshOfflineList();
+            }
+            if (target == ScreenMode::BLOCK_RUSH_APP) {
+                blockRush.begin();
             }
             if (target == ScreenMode::WIFI_APP) {
                 _wifiSub = WifiSubState::INFO;

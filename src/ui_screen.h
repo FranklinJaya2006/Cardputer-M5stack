@@ -7,6 +7,7 @@ enum class ScreenMode {
     WELCOME = 0,
     LAUNCHER,
     MP3_APP,
+    BLOCK_RUSH_APP,
     WIFI_APP,
     SYSINFO_APP
 };
